@@ -489,6 +489,9 @@ class YTDLPConnector:
                         self.logger.info("Reintentando extracción de información...")
                         url = self.info[None]["url"] or url
                         info = ytdlp.extract_info(url, download=False, process=False)
+                        if not isinstance(info, dict):
+                            self._mark_as_failed(None)
+                            raise TypeError("Failed to extract information")
                         self._info_hook(info, None, handle=False, is_first=True)
                     if self.info[None]["type"] == "unknown":
                         self.info[None]["type"] = "video"
