@@ -859,6 +859,8 @@ def is_valid_options(options: Any) -> TypeGuard[VidraOptions]:
             if not (isinstance(value, str) or value is False):
                 print(f"Invalid value for key '{key}': {value}")
                 return False
+        else:
+            print(f"Unknown key '{key}' in options, IGNORING.")
 
     return True
 

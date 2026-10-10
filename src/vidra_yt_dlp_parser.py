@@ -309,6 +309,9 @@ def options_parser(
         embed_subs = False
         write_subs = False
         write_auto_subs = False
+        if audio_format == "wav":
+            # wav no soporta thumbnails embebidos
+            embed_thumbnail = False
     # General Options
     if sub_langs:
         comando.extend(["--sub-langs", ",".join(sub_langs)])

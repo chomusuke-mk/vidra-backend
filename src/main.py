@@ -1,119 +1,128 @@
+import atexit
+import logging
 import os
 import sys
+import time
 import traceback
 
+import certifi
+
+from utils import StreamToLogger, get_logger
+
 # =============================================================================
-# 0. REDIRECCIÓN TEMPRANA DE LOGS (SISTEMA DE CAJA NEGRA)
+# 1. CONFIGURACIÓN DE VARIABLES DE ENTORNO
 # =============================================================================
-# Capturamos la variable antes que nada para atrapar errores de importación
+ENV = os.environ.get("APP_ENV", "development")
+API_TOKEN = os.environ.get("API_TOKEN", "SUPER_SECRET_TOKEN")
+LOGS_PATH = os.path.abspath(os.environ.get("LOGS_PATH", "./temp/logs"))
+DATA_PATH = os.path.abspath(os.environ.get("DATA_PATH", "./temp/data"))
+TEMP_PATH = os.path.abspath(os.environ.get("TEMP_PATH", "./temp/temp"))
+FFMPEG_PATH = os.path.abspath(os.environ.get("FFMPEG_PATH", "./temp/ffmpeg"))
+FFPROBE_PATH = os.path.join(
+    os.path.dirname(FFMPEG_PATH),
+    os.path.basename(FFMPEG_PATH).replace("ffmpeg", "ffprobe"),
+)
+QUICKJS_PATH = os.path.abspath(os.environ.get("QUICKJS_PATH", "./temp/quickjs"))
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+CORE_MODULES_PATH = os.path.abspath(
+    os.environ.get("CORE_MODULES_PATH", "./temp/core_modules")
+)
 SERVER_LOGS_FILE_PATH = os.path.abspath(
     os.environ.get("SERVER_LOGS_FILE_PATH", "./temp/logs/server.log")
 )
-os.makedirs(os.path.dirname(SERVER_LOGS_FILE_PATH), exist_ok=True)
-
-
-class LoggerWriter:
-    def __init__(self, filename):
-        # Usamos append ("a") para no borrar el historial si se reinicia rápido
-        self.filename = filename
-
-    def write(self, message):
-        with open(self.filename, "a", encoding="utf-8") as f:
-            f.write(message)
-            f.flush()  # Forzamos la escritura inmediata en disco
-
-    def flush(self):
-        pass
-
-    def close(self):
-        pass
-
-
-# Redirigimos la salida estándar (print) y la de errores (excepciones/Tracebacks)
-sys.stdout = LoggerWriter(SERVER_LOGS_FILE_PATH)
-sys.stderr = sys.stdout
+HOST = os.environ.get("HOST", "0.0.0.0")
+PORT = int(os.environ.get("PORT", "5000"))
 
 # =============================================================================
-# 1. EJECUCIÓN PRINCIPAL ENVUELTA EN TRY-EXCEPT
+# 2. CONFIGURACIÓN DE RUTAS
+# =============================================================================
+# --- CACHE AND CONFIG ---
+cert_path = certifi.where()
+os.environ["SSL_CERT_FILE"] = cert_path
+os.environ["REQUESTS_CA_BUNDLE"] = cert_path
+if sys.platform == "linux":
+    os.environ.setdefault("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+    os.environ.setdefault("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+else:
+    os.environ.setdefault("XDG_CONFIG_HOME", os.path.join(DATA_PATH, "vidra_config"))
+    os.environ.setdefault("XDG_CACHE_HOME", os.path.join(TEMP_PATH, "vidra_cache"))
+os.makedirs(os.environ["XDG_CONFIG_HOME"], exist_ok=True)
+os.makedirs(os.environ["XDG_CACHE_HOME"], exist_ok=True)
+
+# --- LINKS PARA FFMPEG ---
+if sys.platform == "android":
+    os.makedirs(os.path.join(TEMP_PATH, "binaries"), exist_ok=True)
+    if os.path.lexists(os.path.join(TEMP_PATH, "binaries", "ffmpeg")):
+        os.remove(os.path.join(TEMP_PATH, "binaries", "ffmpeg"))
+    if os.path.lexists(os.path.join(TEMP_PATH, "binaries", "ffprobe")):
+        os.remove(os.path.join(TEMP_PATH, "binaries", "ffprobe"))
+    if os.path.lexists(os.path.join(TEMP_PATH, "binaries", "quickjs")):
+        os.remove(os.path.join(TEMP_PATH, "binaries", "quickjs"))
+    os.symlink(FFMPEG_PATH, os.path.join(TEMP_PATH, "binaries", "ffmpeg"))
+    os.symlink(FFPROBE_PATH, os.path.join(TEMP_PATH, "binaries", "ffprobe"))
+    os.symlink(QUICKJS_PATH, os.path.join(TEMP_PATH, "binaries", "quickjs"))
+    os.environ["PATH"] = (
+        f"{os.path.join(TEMP_PATH, 'binaries')}{os.pathsep}{os.environ.get('PATH', '')}"
+    )
+else:
+    os.environ["PATH"] = (
+        f"{os.path.dirname(FFMPEG_PATH)}{os.pathsep}{os.environ.get('PATH', '')}"
+    )
+
+# =============================================================================
+# 3. CONFIGURACIÓN DE LOGGERS
+# =============================================================================
+# -- FORMATO Y NIVEL GLOBAL DE LOGGER --
+logging.basicConfig(
+    level=LOG_LEVEL,
+    datefmt="%m/%d %H:%M",
+    format="%(asctime)s|%(levelname)s|%(message)s",
+)
+
+# -- REDIRECCIÓN DE SALIDAS ESTÁNDAR --
+backend_logger, _ = get_logger(name=None, log_file=SERVER_LOGS_FILE_PATH, rotative=True)
+original_stdout = sys.__stdout__
+original_stderr = sys.__stderr__
+stdout_redirector = StreamToLogger(backend_logger, logging.INFO)
+stderr_redirector = StreamToLogger(backend_logger, logging.ERROR)
+sys.stdout = stdout_redirector
+sys.stderr = stderr_redirector
+
+
+def _cleanup():
+    stdout_redirector.flush()
+    stderr_redirector.flush()
+
+
+atexit.register(_cleanup)
+
+# =============================================================================
+# 4. INFORMACIÓN
+# =============================================================================
+backend_logger.info("\n" + "-" * 10)
+backend_logger.info(f"{time.strftime('%Y-%m-%d %H:%M:%S')}")
+backend_logger.info("Iniciando Backend Python...")
+
+# --- PRINT DE VARIABLES DE ENTORNO PARA DEBUGGING ---
+backend_logger.info(f"LOGS_PATH: {LOGS_PATH}")
+backend_logger.info(f"DATA_PATH: {DATA_PATH}")
+backend_logger.info(f"TEMP_PATH: {TEMP_PATH}")
+backend_logger.info(f"FFMPEG_PATH: {FFMPEG_PATH}")
+backend_logger.info(f"FFPROBE_PATH: {FFPROBE_PATH}")
+backend_logger.info(f"QUICKJS_PATH: {QUICKJS_PATH}")
+backend_logger.info(f"XDG_CONFIG_HOME: {os.environ['XDG_CONFIG_HOME']}")
+backend_logger.info(f"XDG_CACHE_HOME: {os.environ['XDG_CACHE_HOME']}")
+backend_logger.debug(f"Platform: {sys.platform}")
+backend_logger.debug(f"LOG_LEVEL: {LOG_LEVEL}")
+backend_logger.debug(f"API_TOKEN: {API_TOKEN}")
+
+# =============================================================================
+# 5. EJECUCIÓN PRINCIPAL
 # =============================================================================
 try:
-    print("\n" + "=" * 10)
-    print("Iniciando entorno Python")
-    print("-" * 10)
-    import logging
     import threading
     from functools import wraps
 
-    import certifi
-
-    # --- 1. OBTENER VARIABLES DEL ENTORNO (INYECCIÓN DEL CONTENEDOR PADRE) ---
-    ENV = os.environ.get("APP_ENV", "development")
-    API_TOKEN = os.environ.get("API_TOKEN", "SUPER_SECRET_TOKEN")
-    LOGS_PATH = os.path.abspath(os.environ.get("LOGS_PATH", "./temp/logs"))
-    DATA_PATH = os.path.abspath(os.environ.get("DATA_PATH", "./temp/data"))
-    TEMP_PATH = os.path.abspath(os.environ.get("TEMP_PATH", "./temp/temp"))
-    FFMPEG_PATH = os.path.abspath(os.environ.get("FFMPEG_PATH", "./temp/ffmpeg"))
-    FFPROBE_PATH = os.path.join(
-        os.path.dirname(FFMPEG_PATH),
-        os.path.basename(FFMPEG_PATH).replace("ffmpeg", "ffprobe"),
-    )
-    QUICKJS_PATH = os.path.abspath(os.environ.get("QUICKJS_PATH", "./temp/quickjs"))
-    LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
-
-    CORE_MODULES_PATH = os.path.abspath(
-        os.environ.get("CORE_MODULES_PATH", "./temp/core_modules")
-    )
-
-    HOST = os.environ.get("HOST", "0.0.0.0")
-    PORT = int(os.environ.get("PORT", "5000"))
-
-    # --- CONFIGURACIÓN DE CERTIFICADOS Y RUTAS ---
-    cert_path = certifi.where()
-    os.environ["SSL_CERT_FILE"] = cert_path
-    os.environ["REQUESTS_CA_BUNDLE"] = cert_path
-    if sys.platform == "linux":
-        os.environ.setdefault("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
-        os.environ.setdefault("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
-    else:
-        os.environ.setdefault("XDG_CONFIG_HOME", os.path.join(DATA_PATH, "yt-dlp"))
-        os.environ.setdefault("XDG_CACHE_HOME", os.path.join(TEMP_PATH, "yt-dlp"))
-    os.makedirs(os.environ["XDG_CONFIG_HOME"], exist_ok=True)
-    os.makedirs(os.environ["XDG_CACHE_HOME"], exist_ok=True)
-    logging.basicConfig(level=LOG_LEVEL)
-
-    # --- CREACIÓN DE SYMBOLIC LINKS PARA FFMPEG ---
-    if sys.platform == "android":
-        os.makedirs(os.path.join(TEMP_PATH, "binaries"), exist_ok=True)
-        if os.path.lexists(os.path.join(TEMP_PATH, "binaries", "ffmpeg")):
-            os.remove(os.path.join(TEMP_PATH, "binaries", "ffmpeg"))
-        if os.path.lexists(os.path.join(TEMP_PATH, "binaries", "ffprobe")):
-            os.remove(os.path.join(TEMP_PATH, "binaries", "ffprobe"))
-        if os.path.lexists(os.path.join(TEMP_PATH, "binaries", "quickjs")):
-            os.remove(os.path.join(TEMP_PATH, "binaries", "quickjs"))
-        os.symlink(FFMPEG_PATH, os.path.join(TEMP_PATH, "binaries", "ffmpeg"))
-        os.symlink(FFPROBE_PATH, os.path.join(TEMP_PATH, "binaries", "ffprobe"))
-        os.symlink(QUICKJS_PATH, os.path.join(TEMP_PATH, "binaries", "quickjs"))
-        os.environ["PATH"] = (
-            f"{os.path.join(TEMP_PATH, 'binaries')}{os.pathsep}{os.environ.get('PATH', '')}"
-        )
-    else:
-        os.environ["PATH"] = (
-            f"{os.path.dirname(FFMPEG_PATH)}{os.pathsep}{os.environ.get('PATH', '')}"
-        )
-
-    # --- PRINT DE VARIABLES DE ENTORNO PARA DEBUGGING ---
-    print("LOGS_PATH:", LOGS_PATH)
-    print("DATA_PATH:", DATA_PATH)
-    print("TEMP_PATH:", TEMP_PATH)
-    print("FFMPEG_PATH:", FFMPEG_PATH)
-    print("FFPROBE_PATH:", FFPROBE_PATH)
-    print("QUICKJS_PATH:", QUICKJS_PATH)
-    print("Current platform:", sys.platform)
-    print("XDG_CONFIG_HOME:", os.environ["XDG_CONFIG_HOME"])
-    print("XDG_CACHE_HOME:", os.environ["XDG_CACHE_HOME"])
-    print("Current LOG_LEVEL:", LOG_LEVEL)
-
-    # --- INICIALIZACIÓN DEL SERVIDOR Y APLICACIÓN ---
     from flask import Flask, Response, jsonify, request
 
     from app import App
@@ -317,17 +326,14 @@ try:
     else:
         from waitress import serve
 
-        print(f"Iniciando Waitress en {HOST}:{PORT} con 16 hilos...")
+        backend_logger.info(f"Iniciando Waitress en {HOST}:{PORT} con 16 hilos...")
         serve(server, host=HOST, port=PORT, threads=16)
 
 except Exception:
     # Si cualquier cosa falla (ej: módulo no encontrado), lo mandamos al archivo log antes de morir.
-    print("\n!!! ERROR FATAL DURANTE EL ARRANQUE DEL SERVIDOR !!!")
-    traceback.print_exc()
+    backend_logger.critical("\n!!! ERROR FATAL DURANTE EL ARRANQUE DEL SERVIDOR !!!")
+    backend_logger.critical("Detalles del error:")
+    backend_logger.critical(traceback.format_exc())
 finally:
-    print("\n" + "=" * 50)
-    print("Servidor Python finalizado.")
-    print("=" * 50)
-    sys.stderr = os.devnull
-    sys.stdout.close()
-    sys.stdout = os.devnull
+    backend_logger.info("Servidor Python finalizado.")
+    backend_logger.info("-" * 10)

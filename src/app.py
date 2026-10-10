@@ -6,7 +6,7 @@ from threading import Event, Lock, Thread
 from typing import Any, Literal
 
 from descarga import DeltaManager, Descarga, Descarga_Hija
-from utils import close_logger, configure_logger
+from utils import close_logger, get_logger
 from vidra_yt_dlp_parser_types import is_valid_options
 
 
@@ -38,11 +38,17 @@ class App:
         self.descargas: list[Descarga] = []
 
         # Logs
-        self.logger, self.log_stream = configure_logger(
-            log_file=os.path.join(self.logs_path, "app.log"),
-            logger_name="app",
+        self.logger, self.log_stream = get_logger(
+            log_file=os.path.join(self.logs_path, "app.log"), name="app", rotative=True
         )
         self.delta_manager = DeltaManager(self.logger)
+
+        self.logger.debug(
+            "App initialized with logs_path=%s, data_path=%s, temp_path=%s",
+            self.logs_path,
+            self.data_path,
+            self.temp_path,
+        )
 
         # Restore State (SQLite)
         self.db_path = os.path.join(self.data_path, "data.db")
@@ -51,14 +57,23 @@ class App:
 
         for d in self.descargas:
             if d.state["value"] == "in_progress" or d.state["value"] == "pausing":
+                self.logger.debug(
+                    f"Pausando descarga {d.id} en estado {d.state['value']}"
+                )
                 d.pausar_descarga()
             elif (
                 d.state["value"] == "requested"
                 or d.state["value"] == "awaiting_selection"
                 or d.state["value"] == "deleting"
             ):
+                self.logger.debug(
+                    f"Eliminando descarga {d.id} en estado {d.state['value']}"
+                )
                 d.eliminar_descarga()
             elif d.state["value"] == "cancelling":
+                self.logger.debug(
+                    f"Cancelando descarga {d.id} en estado {d.state['value']}"
+                )
                 d.cancelar_descarga()
 
         # Iniciar el Hilo Guardian (escucha deltas y persiste cambios)
@@ -69,7 +84,7 @@ class App:
         self._shutdown_called = False
         atexit.register(self.shutdown)
 
-        self.logger.info("Aplicación iniciada con Gestor Persistente SQLite")
+        self.logger.info("Aplicación iniciada")
 
     def _init_db(self):
         """Crea las tablas si no existen."""
@@ -153,8 +168,8 @@ class App:
                 deltas = self._parse_delta_message(message)
                 if deltas:
                     self._apply_deltas(deltas)
-        except Exception as e:
-            self.logger.error(f"Error en _background_save: {e}")
+        except Exception:
+            self.logger.exception("Error en _background_save")
         finally:
             try:
                 subscription.close()
@@ -456,7 +471,7 @@ class App:
         )
         with self.lock:
             self.descargas.append(descarga)
-        self.logger.info(f"Descarga {descarga_id} agregada: {url}")
+        self.logger.info(f"Descarga id={descarga_id} url={url} agregada")
 
         def run_descarga():
             descarga.descargar()
@@ -470,6 +485,7 @@ class App:
         with self.lock:
             descarga = next((d for d in self.descargas if d.id == id), None)
         if descarga is None:
+            self.logger.warning(f"Intento de actualizar descarga no encontrada id={id}")
             raise ValueError(f"Descarga con id {id} no encontrada")
 
         def run_descarga():
@@ -490,8 +506,14 @@ class App:
         with self.lock:
             descarga = next((d for d in self.descargas if d.id == id), None)
         if descarga is None:
+            self.logger.warning(
+                f"Intento de obtener entradas de descarga no encontrada id={id}"
+            )
             raise ValueError(f"Descarga con id {id} no encontrada")
         if descarga.info["type"] != "list":
+            self.logger.warning(
+                f"Intento de obtener entradas de descarga que no es una lista id={id}"
+            )
             raise ValueError("La descarga no es una lista")
         return descarga.entries_to_select
 
@@ -499,6 +521,9 @@ class App:
         with self.lock:
             descarga = next((d for d in self.descargas if d.id == id), None)
         if descarga is None:
+            self.logger.warning(
+                f"Intento de seleccionar entradas de descarga no encontrada id={id}"
+            )
             raise ValueError(f"Descarga con id {id} no encontrada")
         descarga.set_selected_entry_ids(entries)
 
@@ -518,15 +543,15 @@ class App:
                         or d.state["value"] == "awaiting_selection"
                     ):
                         d.eliminar_descarga()
-                except Exception as _:
-                    print(f"Error al detener la descarga {d.id}: {_}")
+                except Exception as e:
+                    self.logger.error(f"Error al detener la descarga {d.id}: {e}")
 
     def shutdown(self):
         """Detiene el hilo guardián de forma segura."""
         if self._shutdown_called:
             return
         self._shutdown_called = True
-        print("Gracefully shutting down...\n\n")
+        self.logger.info("Gracefully shutting down...")
         self._stop_event.set()
         self.stop_running_downloads()
         if self._db_thread.is_alive():

@@ -1,5 +1,6 @@
 import io
 import logging
+import logging.handlers
 import os
 import re
 from threading import Lock
@@ -31,8 +32,41 @@ class SinColoresFormatter(logging.Formatter):
         return self.patron_ansi.sub("", mensaje_original)
 
 
-def configure_logger(
-    log_file: str, logger_name: str
+class StreamToLogger:
+    """Acumula llamadas a .write() hasta encontrar un salto de línea
+
+    y despacha el mensaje completo al nivel de log indicado.
+    """
+
+    def __init__(self, logger: logging.Logger, log_level: int):
+        self.logger = logger
+        self.log_level = log_level
+        self.buffer = ""
+
+    def write(self, message: str) -> None:
+        self.buffer += message
+        # Procesamos cada línea completa que llegue en el buffer
+        while "\n" in self.buffer:
+            line, self.buffer = self.buffer.split("\n", 1)
+            line = line.rstrip("\r")
+            # Ignoramos líneas completamente en blanco para no ensuciar el log
+            if line.strip():
+                self.logger.log(self.log_level, line)
+
+    def flush(self) -> None:
+        # Vaciamos cualquier texto remanente que no haya terminado en \n
+        if self.buffer.strip():
+            self.logger.log(self.log_level, self.buffer.rstrip("\r\n"))
+            self.buffer = ""
+
+
+def get_logger(
+    *,
+    name: str | None,
+    log_file: str,
+    rotative: bool = False,
+    max_bytes: int = 5 * 1024 * 1024,
+    backup_count: int = 3,
 ) -> tuple[logging.Logger, io.StringIO]:
     os.makedirs(os.path.dirname(log_file), exist_ok=True)
     if os.path.exists(log_file):
@@ -44,10 +78,17 @@ def configure_logger(
         log_stream = io.StringIO()
     log_stream.seek(0, io.SEEK_END)
     log_stream_handler = StringIOHandler(log_stream, Lock())
-    file_handler = logging.FileHandler(log_file, encoding="utf-8")
-    logger = logging.getLogger(logger_name)
+    file_handler = (
+        logging.FileHandler(log_file, encoding="utf-8")
+        if not rotative
+        else logging.handlers.RotatingFileHandler(
+            log_file, maxBytes=max_bytes, backupCount=backup_count, encoding="utf-8"
+        )
+    )
+    logger = logging.getLogger(name)
+    logger.propagate = False
     formatter = SinColoresFormatter(
-        "%(asctime)s|%(levelname)s|%(message)s", datefmt="%Y/%m/%d %H:%M"
+        "%(asctime)s|%(levelname)s|%(message)s", datefmt="%m/%d %H:%M"
     )
     file_handler.setFormatter(formatter)
     log_stream_handler.setFormatter(formatter)

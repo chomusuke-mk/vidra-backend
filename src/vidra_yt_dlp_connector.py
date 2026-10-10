@@ -120,7 +120,7 @@ class YTDLPConnector:
         if handle:
             self.handle_requests()
         if not isinstance(d, dict):
-            self.logger.debug(f"Info hook called with: {d}")
+            self.logger.debug(f"[DLP-CONNECTOR] Info hook called with: {d}")
             return
         self._assert_info(sub_id)
         with self.info_lock[sub_id]:
@@ -216,7 +216,7 @@ class YTDLPConnector:
             or not isinstance(d["status"], str)
             or d["status"] not in ["downloading", "finished", "error"]
         ):
-            self.logger.debug(f"Progress hook called with: {d}")
+            self.logger.debug(f"[DLP-CONNECTOR] Progress hook called with: {d}")
             return
 
         sub_id = (
@@ -297,7 +297,7 @@ class YTDLPConnector:
             or not isinstance(d["status"], str)
             or d["status"] not in ["started", "finished"]
         ):
-            self.logger.debug(f"Postprocessor hook called with: {d}")
+            self.logger.debug(f"[DLP-CONNECTOR] Postprocessor hook called with: {d}")
             return
         sub_id = (
             d["info_dict"].get("id")
@@ -459,12 +459,12 @@ class YTDLPConnector:
 
         # Obtener información ================================================================
         if self.info[None]["type"] == "unknown":
-            self.logger.info(f"Extracting information for {url}")
+            self.logger.info(f"[DLP-CONNECTOR] Extracting information for {url}")
             command = options_parser(
                 self.options, force_recreate_cookie_file=not cookie_file_refreshed
             )
             cookie_file_refreshed = True
-            self.logger.info(f"YDL options: {command}")
+            self.logger.debug(f"[DLP-CONNECTOR] YDL options: {command}")
             parsed = parse_options(command)
             ydl_opts = parsed.ydl_opts
             ydl_opts["logger"] = YTDLPLoggerAdapter(logger=self.logger)
@@ -480,20 +480,27 @@ class YTDLPConnector:
                 info = ytdlp.extract_info(url, download=False, process=False)
                 if not isinstance(info, dict):
                     self._mark_as_failed(None)
+                    self.logger.debug("[DLP-CONNECTOR] Failed to extract information, try 1")
                     raise TypeError("Failed to extract information")
                 self.info[None]["type"] = "unknown"
                 self._info_hook(info, None, handle=False, is_first=True)
                 # Inferencia adicional del tipo------------
                 if self.info[None]["type"] == "unknown":
                     if self.info[None]["url"] != url:
-                        self.logger.info("Reintentando extracción de información...")
+                        self.logger.debug(
+                            "[DLP-CONNECTOR] Reintentando extracción de información..."
+                        )
                         url = self.info[None]["url"] or url
                         info = ytdlp.extract_info(url, download=False, process=False)
                         if not isinstance(info, dict):
                             self._mark_as_failed(None)
+                            self.logger.debug(
+                                "[DLP-CONNECTOR] Failed to extract information, try 2"
+                            )
                             raise TypeError("Failed to extract information")
                         self._info_hook(info, None, handle=False, is_first=True)
                     if self.info[None]["type"] == "unknown":
+                        self.logger.debug("[DLP-CONNECTOR] Unable to determine type, defaulting to 'video'")
                         self.info[None]["type"] = "video"
 
                 # Procesar entradas -------------------------------------------
@@ -506,6 +513,7 @@ class YTDLPConnector:
                         self.state[None]["sub_state"] = "Collecting Entries"
                     else:
                         self._mark_as_failed(None)
+                        self.logger.debug("[DLP-CONNECTOR] Failed to extract entries from playlist")
                         raise ValueError("Failed to extract entries from playlist")
                 total = to_int(info.get("playlist_count"))
                 for index, entry in enumerate(entries):
@@ -551,7 +559,7 @@ class YTDLPConnector:
                     and self.state[entry_id]["value"] != "completed"
                 ]
             )
-            self.logger.info(f"Waiting for user selection of entries for {url}")
+            self.logger.info("[DLP-CONNECTOR] Waiting for user selection of entries")
             self.state[None]["value"] = "awaiting_selection"
             self.state[None]["sub_state"] = "Waiting for Selection"
             self.state[None]["sub_state_color"] = "purple"
@@ -618,7 +626,7 @@ class YTDLPConnector:
         ydl_opts["post_hooks"] = [self._post_hook]
         ydl_opts["clean_infojson"] = False  # Evita que se elimine el campo 'entries'
         with YoutubeDL(ydl_opts) as ytdlp:
-            self.logger.info(f"Starting download of {url}")
+            self.logger.info("[DLP-CONNECTOR] Starting download")
             self.state[None]["value"] = "in_progress"
             self.state[None]["sub_state"] = "Downloading"
             self.state[None]["sub_state_color"] = "blue"
@@ -626,15 +634,16 @@ class YTDLPConnector:
             self.time_start[None] = time.time()
             self.emit_state()
             self.handle_requests()
+            self.logger.debug(f"[DLP-CONNECTOR] Info file: {info_file}")
             if os.path.exists(info_file):
+                self.logger.debug("[DLP-CONNECTOR] Info file found, downloading with it")
                 error_code = ytdlp.download_with_info_file(info_file)
             else:
-                self.logger.warning(
-                    f"Info file {info_file} not found, downloading without it"
-                )
+                self.logger.warning("[DLP-CONNECTOR] Info file not found, downloading without it")
                 error_code = ytdlp.download([url])
             self.handle_requests()
-
+            self.logger.debug("[DLP-CONNECTOR] Downloading completed")
+            self.logger.debug(f"[DLP-CONNECTOR] Downloading error code: {error_code}")
             for sub_id, state in self.state.items():
                 if sub_id is None:
                     continue
@@ -642,11 +651,15 @@ class YTDLPConnector:
                     state["value"] == "pending" and sub_id in selected_ids
                 ):
                     if not error_code:
+                        self.logger.debug(f"[DLP-CONNECTOR] Marking sub_id {sub_id} as completed")
                         self._mark_as_completed(sub_id, None)
                     else:
+                        self.logger.debug(f"[DLP-CONNECTOR] Marking sub_id {sub_id} as failed")
                         self._mark_as_failed(sub_id)
 
             if self.info[None]["type"] == "list" or not error_code:
+                self.logger.debug("[DLP-CONNECTOR] Marking main download as completed")
                 self._mark_as_completed(None, None)
             elif self.state[None]["value"] != "completed":
+                self.logger.debug("[DLP-CONNECTOR] Marking main download as failed")
                 self._mark_as_failed(None)

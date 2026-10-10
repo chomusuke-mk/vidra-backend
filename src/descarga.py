@@ -10,7 +10,7 @@ from typing import Any, TypeGuard
 from delta import DeltaManager
 from descarga_hija import Descarga_Hija, Descarga_Hija_dict
 from tipos import DownloadCancelled, DownloadDeleted, DownloadPaused, Info, State
-from utils import close_logger, configure_logger
+from utils import close_logger, get_logger
 from vidra_yt_dlp_connector import YTDLPConnector
 from vidra_yt_dlp_parser_types import VidraOptions
 
@@ -33,8 +33,7 @@ class Descarga:
         options.setdefault("paths", {})["temp"] = os.path.join(temp_path, id)
         if (
             not options.setdefault("force_overwrites", False)
-            and f"_{id}_"
-            not in options.setdefault("output", ["title", ".", "ext"])
+            and f"_{id}_" not in options.setdefault("output", ["title", ".", "ext"])
             and "output" in options
         ):
             options["output"].insert(-2, f"_{id}_")
@@ -116,8 +115,8 @@ class Descarga:
     def _init_logger(self, check: Any) -> TypeGuard[Logger]:
         if self._logger is not None:
             return True
-        self._logger, self._log_stream = configure_logger(
-            log_file=self._log_file, logger_name=self.id
+        self._logger, self._log_stream = get_logger(
+            log_file=self._log_file, name=self.id
         )
         return True
 
@@ -246,6 +245,7 @@ class Descarga:
             for path in self.options.get("paths", {}).values():
                 os.makedirs(path, exist_ok=True)
 
+            self._logger.debug(f"Descarga id={self.id} url={self.info['url']} iniciada")
             ytdlp_connector = YTDLPConnector(
                 id=self.id,
                 options=self.options,
@@ -264,8 +264,13 @@ class Descarga:
             self._select_entries_event.clear()
             ytdlp_connector.download(self.info["url"])
             if self.state["value"] == "completed":
+                self._logger.debug("Descarga completada con éxito")
                 self._clear_temp_files()
-            self._logger.info(f"Descarga de {self.info['url']} terminada")
+            else:
+                self._logger.debug(
+                    f"Descarga finalizada con estado {self.state['value']}"
+                )
+            self._logger.info("Descarga terminada")
         except DownloadPaused:
             self._pausar_descarga()
         except DownloadCancelled:
@@ -286,7 +291,7 @@ class Descarga:
                 None,
             )
             if self._logger:
-                self._logger.error(f"Error al descargar {self.info['url']}: {e}")
+                self._logger.error("Error: " + error_message)
                 self._logger.error(traceback.format_exc())
         finally:
             self._close_logger()
@@ -357,7 +362,7 @@ class Descarga:
                     sub_descarga.sub_id,
                 )
         if self._logger:
-            self._logger.info(f"Descarga {self.id} pausada")
+            self._logger.info("Descarga pausada")
         self.pause_requested = False
 
     def cancelar_descarga(self):
@@ -422,7 +427,7 @@ class Descarga:
                     {**sub_descarga.state, "value": "cancelled"}, sub_descarga.sub_id
                 )
         if self._logger:
-            self._logger.info(f"Descarga {self.id} cancelada")
+            self._logger.info("Descarga cancelada")
         self.cancel_requested = False
 
     def eliminar_descarga(self):
@@ -476,7 +481,7 @@ class Descarga:
                     {**sub_descarga.state, "value": "deleted"}, sub_descarga.sub_id
                 )
         if self._logger:
-            self._logger.info(f"Descarga {self.id} eliminada por el usuario")
+            self._logger.info("Descarga eliminada")
             self._close_logger()
         if os.path.exists(self._log_file):
             os.remove(self._log_file)
@@ -487,3 +492,5 @@ class Descarga:
             temp_path = self.options["paths"]["temp"]
             if os.path.exists(temp_path):
                 shutil.rmtree(temp_path, ignore_errors=True)
+        if self._logger:
+            self._logger.debug("Archivos temporales eliminados")
