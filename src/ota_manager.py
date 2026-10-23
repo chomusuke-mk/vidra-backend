@@ -102,11 +102,11 @@ class OTAManager:
             def import_packages():
                 with self._lock:
                     if self._status != "load":
-                        return  # Avoid race condition if unload()
+                        return
                     import yt_dlp  # noqa: F401
                     import yt_dlp_ejs  # noqa: F401
 
-                    print("OTA packages imported successfully.")
+                    print("OTA packages imported successfully. ")
 
             threading.Thread(target=import_packages, daemon=True).start()
             self._status = "load"
@@ -164,6 +164,13 @@ class OTAManager:
                 except Exception:
                     print(f"Failed to clear module {mod.__name__} __dict__")
             del modules_to_clear
+
+            # ── 2.5 Revert monkey-patches applied by yt-dlp in urllib3 ──
+            if "urllib3.util.url" in sys.modules:
+                try:
+                    importlib.reload(sys.modules["urllib3.util.url"])
+                except Exception as e:
+                    print(f"Failed to reload urllib3.util.url: {e}")
 
             # ── 3. Restore sys.meta_path from snapshot ─────────────────
             sys.meta_path[:] = list(self._snapshot_meta_path)

@@ -313,11 +313,11 @@ try:
             return jsonify({"error": "An unexpected error occurred"}), 500
 
     def init_ota_tasks():
-        ota_manager.snapshot()
         ota_manager.load()
 
     # Creamos y arrancamos el hilo justo antes del bloqueo del servidor
     # daemon=True asegura que si el servidor principal se apaga, este hilo no impida que la app se cierre.
+    ota_manager.snapshot()
     ota_thread = threading.Thread(target=init_ota_tasks, daemon=True)
     ota_thread.start()
 
