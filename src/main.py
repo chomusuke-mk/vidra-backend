@@ -101,7 +101,7 @@ atexit.register(_cleanup)
 # =============================================================================
 backend_logger.info("\n" + "-" * 10)
 backend_logger.info(f"{time.strftime('%Y-%m-%d %H:%M:%S')}")
-backend_logger.info("Iniciando Backend Python...")
+backend_logger.info("Starting Backend Python...")
 
 # --- PRINT DE VARIABLES DE ENTORNO PARA DEBUGGING ---
 backend_logger.info(f"LOGS_PATH: {LOGS_PATH}")
@@ -326,7 +326,7 @@ try:
     else:
         from waitress import serve
 
-        backend_logger.info(f"Iniciando Waitress en {HOST}:{PORT} con 16 hilos...")
+        backend_logger.info(f"Starting Waitress on {HOST}:{PORT} with 16 threads...")
         serve(server, host=HOST, port=PORT, threads=16)
 
 except Exception:
@@ -335,5 +335,5 @@ except Exception:
     backend_logger.critical("Detalles del error:")
     backend_logger.critical(traceback.format_exc())
 finally:
-    backend_logger.info("Servidor Python finalizado.")
+    backend_logger.info("Python Server finished")
     backend_logger.info("-" * 10)

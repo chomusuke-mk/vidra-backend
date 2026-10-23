@@ -84,7 +84,7 @@ class App:
         self._shutdown_called = False
         atexit.register(self.shutdown)
 
-        self.logger.info("Aplicación iniciada")
+        self.logger.info("App Started Successfully")
 
     def _init_db(self):
         """Crea las tablas si no existen."""
@@ -471,7 +471,7 @@ class App:
         )
         with self.lock:
             self.descargas.append(descarga)
-        self.logger.info(f"Descarga id={descarga_id} url={url} agregada")
+        self.logger.info(f"Download id={descarga_id} url={url} added")
 
         def run_descarga():
             descarga.descargar()

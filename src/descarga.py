@@ -270,7 +270,7 @@ class Descarga:
                 self._logger.debug(
                     f"Descarga finalizada con estado {self.state['value']}"
                 )
-            self._logger.info("Descarga terminada")
+            self._logger.info("Download finished")
         except DownloadPaused:
             self._pausar_descarga()
         except DownloadCancelled:
@@ -362,7 +362,7 @@ class Descarga:
                     sub_descarga.sub_id,
                 )
         if self._logger:
-            self._logger.info("Descarga pausada")
+            self._logger.info("Download paused")
         self.pause_requested = False
 
     def cancelar_descarga(self):
@@ -427,7 +427,7 @@ class Descarga:
                     {**sub_descarga.state, "value": "cancelled"}, sub_descarga.sub_id
                 )
         if self._logger:
-            self._logger.info("Descarga cancelada")
+            self._logger.info("Download cancelled")
         self.cancel_requested = False
 
     def eliminar_descarga(self):
@@ -481,7 +481,7 @@ class Descarga:
                     {**sub_descarga.state, "value": "deleted"}, sub_descarga.sub_id
                 )
         if self._logger:
-            self._logger.info("Descarga eliminada")
+            self._logger.info("Download deleted")
             self._close_logger()
         if os.path.exists(self._log_file):
             os.remove(self._log_file)
