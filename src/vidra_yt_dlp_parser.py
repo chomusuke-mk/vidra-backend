@@ -309,6 +309,7 @@ def options_parser(
         embed_subs = False
         write_subs = False
         write_auto_subs = False
+        remux_video = False
         if audio_format == "wav":
             # wav no soporta thumbnails embebidos
             embed_thumbnail = False
@@ -434,7 +435,7 @@ def options_parser(
         nombre = ""
         for i in output:
             if i in OUTPUT_TEMPLATE_VARIABLES:
-                nombre += f"%({i}).75s"
+                nombre += f"%({i}).75s" if i != "ext" else f"%({i})s"
             else:
                 nombre += i
         comando.extend(["--output", nombre])
